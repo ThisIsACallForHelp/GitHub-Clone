@@ -10,7 +10,7 @@ import { WordNode } from '../Parser/Nodes/WordNode.ts';
 import { Evaluator } from '../Evaluator/Eval.ts';
 import { CommandSubNode } from '../Parser/Nodes/CommandSubNode.ts';
 import { TokenModel } from '../Lexer/TokenModel.ts';
-
+import { StringNode } from '../Parser/Nodes/StringNode.ts';
 export class Expander
 {
     constructor(private env: Environment, private evaluator: Evaluator){ }
@@ -78,7 +78,7 @@ export class Expander
                     i++;
                 }
                 i--;
-                let expandedVar : number = +this.env.getVariable(varName)!.value || 0;
+                let expandedVar : number = +(this.env.getVariable(varName)?.value ?? 0) || 0;
                 numberStack.push(expandedVar);
             }
             else if(this.IsDigit(mathExpression.charAt(i))){
@@ -143,7 +143,7 @@ export class Expander
                 for(let split of splitStrings){
                     if(split){
                         splitTokenArray.push(new WordNode(new TokenModel(Tokens.WORD, split,
-                        currWord.astToken.StartingPosition ,currWord.astToken.tokenLine), ""));
+                        currWord.astToken.StartingPosition ,currWord.astToken.tokenLine), split));
                     }
                 }
             } else {
@@ -208,20 +208,41 @@ export class Expander
     }
     public VariableExpander(parts : Expression[]){
         let expandedVars : Expression[] = [];
-        for(let i =0; i < parts.length; i++){
+        for(let i = 0; i < parts.length; i++){
             const currToken = parts[i];
-            if(currToken instanceof VariableBracedNode ||
-               currToken instanceof VariableNode
-            ){
-                let varName = currToken.name; 
+            if(currToken instanceof VariableBracedNode || currToken instanceof VariableNode){
+                let varName = currToken.name;
                 let variableValue = this.env.getVariable(varName)?.value || "";
-                expandedVars.push(new WordNode(new TokenModel(Tokens.EXPANDED_WORD,variableValue,
-                    currToken.astToken.StartingPosition,currToken.astToken.tokenLine), ""));
+                expandedVars.push(new WordNode(
+                    new TokenModel(Tokens.EXPANDED_WORD, variableValue, currToken.astToken.StartingPosition,
+                    currToken.astToken.tokenLine),
+                    variableValue
+                ));
             }
-            else{                                     
+            else if(currToken instanceof StringNode && currToken.astToken.TokenType === Tokens.DOUBLE_QUOTE_STRING){
+                const expanded = currToken.astToken.TokenValue.replace(
+                    /\$\{([^}]+)\}|\$([a-zA-Z_][a-zA-Z0-9_]*|[0-9]+|[?*@$\-!#])/g,
+                    (_m, braced, simple) => {
+                        if (braced && braced.includes(":-")) {
+                            const [name, fallback] = braced.split(":-", 2);
+                            const val = this.env.getVariable(name!)?.value;
+                            return val !== undefined && val !== "" ? val :
+                            (fallback ?? "");
+                        }
+                        return this.env.getVariable(braced ?? simple)?.value
+                        ?? "";
+                    }
+                );
+                expandedVars.push(new StringNode(
+                    new TokenModel(Tokens.DOUBLE_QUOTE_STRING, expanded, currToken.astToken.StartingPosition,
+                    currToken.astToken.tokenLine),
+                    expanded
+                ));
+            }
+            else{
                 expandedVars.push(currToken!);
             }
-        } 
+        }
         return expandedVars;
     }
     public TildeExpander(parts : Expression[]){
@@ -236,7 +257,7 @@ export class Expander
         let homePath = this.env.getVariable("HOME")?.value || DEFAULT_HOME_PATH;
         let expandedPath = rawString.replace("~", homePath) || homePath;
         parts[0] = new WordNode(new TokenModel(Tokens.EXPANDED_TILDE, expandedPath,
-            parts[0]?.astToken.StartingPosition,parts[0]!.astToken.tokenLine), "");
+            parts[0]?.astToken.StartingPosition,parts[0]!.astToken.tokenLine), expandedPath);
         return parts;
     }
     public ExpandArgs(args : Expression[]){
@@ -259,8 +280,7 @@ export class Expander
            }
         });
         let fileExpanded = this.FileExpander(rawStrings);
-        let removedQuotes = this.RemoveQuotes(fileExpanded);
-        return removedQuotes;
+        return fileExpanded;
     }
     public ExpandCommands(parts : Expression[]){
         let expandedCommands : Expression[] = [];
@@ -269,8 +289,8 @@ export class Expander
                 let captureResponse = true;
                 let evaluatedCommand = this.evaluator.evaluate(part.inner, captureResponse);
                 let Trimmed = evaluatedCommand?.toString().split('\n').join(' ');
-                expandedCommands.push(new WordNode(new TokenModel(Tokens.WORD,Trimmed!,
-                    part.astToken.StartingPosition, part.astToken.tokenLine), ""));
+                expandedCommands.push(new WordNode(new TokenModel(Tokens.WORD,Trimmed!.trimEnd(),
+                    part.astToken.StartingPosition, part.astToken.tokenLine), Trimmed!.trimEnd()));
             }
             else{
                 expandedCommands.push(part);

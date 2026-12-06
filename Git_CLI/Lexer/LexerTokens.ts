@@ -20,9 +20,11 @@ export enum Tokens{
 
     //Operators
     PLUS_PLUS,
+    PLUS,
     PLUS_EQUALS,
     MINUS_MINUS,
     MINUS_EQUALS,
+    MINUS,
     ASTRIX_EQUALS,
     SLASH_EQUALS,
     PIPE,
@@ -49,6 +51,10 @@ export enum Tokens{
     ASSIGN_FALLBACK,
     DEFAULT_FALLBACK,
     ALTERNATE_FALLBACK,
+    DOT,
+    SLASH,
+    ASTRIX,
+    MODULO,
 
     //Redirectors
     REDIRECT_OUT,

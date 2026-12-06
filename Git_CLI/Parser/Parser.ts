@@ -26,6 +26,7 @@ import { Statement } from "./Nodes/Statement.ts";
 import { ArithmeticNode } from "./Nodes/ArithmeticNode.ts";
 import { CaseArmNode } from "./Nodes/CaseArmNode.ts";
 import {WordNode} from "./Nodes/WordNode.ts"
+
 export class Parser{
     private _lexerTokens : TokenModel[];
     private _position : number;
@@ -48,7 +49,7 @@ export class Parser{
                 this._lexerTokens[this._lexerTokens.length - 1]?.tokenLine!);
         }
         this._position += offset;
-        return this._lexerTokens[this._position + offset]!;
+        return this._lexerTokens[this._position]!;
     }
     matchAndMove(expectedToken : Tokens){
         const prevToken = this._lexerTokens[this._position];
@@ -64,6 +65,13 @@ export class Parser{
         }
         return false;
     }
+    isArithmeticToken(tokenType : Tokens) : boolean{
+        return tokenType === Tokens.PLUS || 
+               tokenType === Tokens.MINUS ||
+               tokenType === Tokens.SLASH ||
+               tokenType === Tokens.ASTRIX || 
+               tokenType === Tokens.MODULO;
+    }
     peekToken(offset : number = 1) : TokenModel{
         return (!this.isOutOfBoundary(offset)) ? 
         this._lexerTokens[this._position + offset]! :
@@ -73,10 +81,8 @@ export class Parser{
     }
     advance() : TokenModel | null
     {
-        if(!this._lexerTokens[this._position+1] ||
-            (this._lexerTokens[this._position+1] && 
-            this._lexerTokens[this._position+1]!.TokenType === Tokens.EOF)
-        ){
+        if(this._position + 1 >= this._lexerTokens.length)
+        {
             return null;
         }
         this._position++;
@@ -112,6 +118,9 @@ export class Parser{
             case Tokens.COMMENT:
                 return null;
             default: 
+                if (currentToken.TokenType === Tokens.WORD && this.peekToken(1).TokenType === Tokens.OPEN_PARENTHESIS) {
+                    return this.parseFunctionDeclaration();
+                }
                 return this.parsePipeline();
         }
     }
@@ -123,8 +132,6 @@ export class Parser{
         return new CommandGroupNode(astToken, groupBody);
     }
     private parsePrimaryExpression() : Expression | null{
-        //maybe make this code cleaner??
-
         type tokenFunc = () => Expression;
         const funcsForEachToken = new Map<Tokens,tokenFunc>([
             [Tokens.WORD, () => this.parseWord()],
@@ -134,7 +141,9 @@ export class Parser{
             [Tokens.VARIABLE_BRACED, () => this.parseVars()],
             [Tokens.COMMAND_SUB, () => this.parseCommandSub()],
             [Tokens.COMMAND_SUB_BACKTICK, () => this.parseCommandSub()],
-            [Tokens.ARITHMETIC,() => this.parseArithmectic()]
+            [Tokens.ARITHMETIC,() => this.parseArithmectic()],
+            [Tokens.DOUBLE_QUOTE_STRING, () => this.parseString()],
+            [Tokens.SINGLE_QUOTE_STRING, () => this.parseString()]
         ]);
         let currentToken = this.getCurrTokenModel();
         if(!currentToken) { return null;}
@@ -221,8 +230,9 @@ export class Parser{
                     this.matchAndMove(Tokens.PIPE);
                 }
                 let currentToken = this.getCurrTokenModel();
-                if(currentToken!.TokenType === Tokens.WORD || currentToken!.TokenType === Tokens.STRING
-                    || currentToken!.TokenType === Tokens.VARIABLE
+                if(currentToken!.TokenType === Tokens.WORD || currentToken!.TokenType === Tokens.STRING 
+                    || currentToken!.TokenType === Tokens.VARIABLE || currentToken!.TokenType === Tokens.DOUBLE_QUOTE_STRING ||
+                    currentToken!.TokenType === Tokens.SINGLE_QUOTE_STRING
                 ){
                     patterns.push(currentToken!.TokenValue);
                     this.advance();
@@ -270,13 +280,18 @@ export class Parser{
         type parseFunc = () => Expression;
         let tokensAndFuncs = new Map<Tokens,parseFunc>([
             [Tokens.WORD,() => this.parseWord()],
+            [Tokens.TIME, () => this.parseWord()],
+            [Tokens.EXIT, () => this.parseWord()],
+            [Tokens.RETURN, () => this.parseWord()],
             [Tokens.NUMBER, () => this.parseWord()],
             [Tokens.STRING, () => this.parseString()],
             [Tokens.VARIABLE, () => this.parseVars()],
             [Tokens.COMMAND_SUB, () => this.parseCommandSub()],
             [Tokens.ARITHMETIC, () => this.parseArithmectic()],
             [Tokens.VARIABLE_BRACED, () => this.parseVars()],
-            [Tokens.COMMAND_SUB_BACKTICK, () => this.parseCommandSub()]
+            [Tokens.COMMAND_SUB_BACKTICK, () => this.parseCommandSub()],
+            [Tokens.DOUBLE_QUOTE_STRING, () => this.parseString()],
+            [Tokens.SINGLE_QUOTE_STRING, () => this.parseString()]
         ]);
         let currentToken = this.getCurrTokenModel();
         while(currentToken && tokensAndFuncs.has(currentToken!.TokenType)
@@ -341,9 +356,16 @@ export class Parser{
     parseArithmectic() : ArithmeticNode{
         let astToken : TokenModel = this.getCurrTokenModel();
         this.matchAndMove(Tokens.ARITHMETIC);
-        const innerExpressions = this.parseExpression();
+        const parts : String[] = [];
+        let tokenType = this.getCurrTokenModel().TokenType;
+        while(tokenType != Tokens.EOF && tokenType != Tokens.END_ARITHMETIC){
+            parts.push(this.getCurrTokenModel().TokenValue);
+            tokenType = this.advance()!.TokenType;
+        }
         this.matchAndMove(Tokens.END_ARITHMETIC);
-        return new ArithmeticNode(astToken, innerExpressions!);
+        const expToken = new Expression(new TokenModel(Tokens.ARITHMETIC, parts.join(""), 
+                                                       astToken.StartingPosition, astToken.tokenLine));
+        return new ArithmeticNode(astToken,expToken);
     }
     parseAssignment() : AssignmentNode{
         let validOperators = [Tokens.PLUS_PLUS, Tokens.PLUS_EQUALS, Tokens.MINUS_EQUALS, 
@@ -366,7 +388,7 @@ export class Parser{
         let currentToken = this.getCurrTokenModel()?.TokenType;
         while(true){
             currentToken = this.getCurrTokenModel()?.TokenType;
-            if(!currentToken || currentToken === Tokens.EOF || stopTokens.includes(currentToken)){
+            if(currentToken === undefined || currentToken === Tokens.EOF || stopTokens.includes(currentToken)){
                 break;
             }
             let currentStatement = this.parseStatement();
@@ -396,7 +418,7 @@ export class Parser{
     }
     parseFunctionDeclaration() : FunctionNode{
         const astToken : TokenModel = this.getCurrTokenModel();
-        this.matchAndMove(Tokens.FUNCTION);
+        if(this.getCurrTokenModel().TokenType === Tokens.FUNCTION) { this.advance(); }
         const funcName : string | null = this.getCurrTokenModel()?.TokenValue ?? null;
         this.advance();
         this.matchAndMove(Tokens.OPEN_PARENTHESIS);
@@ -448,13 +470,17 @@ export class Parser{
         let currentToken = this.getCurrTokenModel();
         while(currentToken && !commandTerminators.includes(currentToken.TokenType)){
             let startPosition = this._position;
-            let peekedNext = this.moveForwardManyTimes(1);
+            let peekedNext = this.peekToken(1);
             if(this.IsRedirector(currentToken.TokenType)){
                 redirectors.push(this.parseRedirections());
                 currentToken = this.getCurrTokenModel();
                 continue;
             }
-            if(!variableName &&peekedNext && peekedNext.TokenType === Tokens.ASSIGNMENT){
+            if(!variableName &&peekedNext && (peekedNext.TokenType === Tokens.ASSIGNMENT ||
+                peekedNext.TokenType === Tokens.EQUALS || peekedNext.TokenType === Tokens.PLUS_EQUALS ||
+                peekedNext.TokenType === Tokens.MINUS_EQUALS || peekedNext.TokenType === Tokens.ASTRIX_EQUALS ||
+                peekedNext.TokenType === Tokens.SLASH_EQUALS)
+            ){
                 assignments.push(this.parseAssignment());
                 currentToken = this.getCurrTokenModel();
                 continue;
@@ -474,8 +500,11 @@ export class Parser{
     }
     parseString() : StringNode{
         let astToken : TokenModel = this.getCurrTokenModel();
-        const stringToken = this.matchAndMove(Tokens.STRING);
-        return new StringNode(astToken, stringToken.TokenValue);
+        if(astToken.TokenType === Tokens.SINGLE_QUOTE_STRING ||
+           astToken.TokenType === Tokens.DOUBLE_QUOTE_STRING ||
+           astToken.TokenType === Tokens.STRING
+        ){ this.advance();}
+        return new StringNode(astToken, astToken.TokenValue);
     }
     parseSubshell() : SubshellNode{
         let astToken : TokenModel = this.getCurrTokenModel();

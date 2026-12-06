@@ -105,7 +105,7 @@ greet`);
     try {
       if ((window as any).terminalAPI?.executeCommand) {
         const res = await (window as any).terminalAPI.executeCommand(trimmed);
-        addEntry(trimmed, res.output ?? '', !res.success);
+        addEntry(trimmed, (res.success ? res.output : res.error) ?? '', !res.success);
       } else {
         addEntry(trimmed, `[Executed: ${trimmed}]`);
       }
@@ -142,7 +142,8 @@ greet`);
     try {
       if ((window as any).terminalAPI?.executeCommand) {
         const res = await (window as any).terminalAPI.executeCommand(trimmed);
-        addEntry('[Script Runner]', res.output ?? '(Script completed successfully with exit code 0)', !res.success);
+        addEntry('[Script Runner]', (res.success ? res.output : res.error) ?? '(Script completed successfully with exit code 0)',
+        !res.success);
       } else {
         addEntry('[Script Runner]', `[Executed multi-line script (${trimmed.split('\n').length} lines)]`);
       }

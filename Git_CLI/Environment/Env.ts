@@ -21,6 +21,7 @@ export class Environment {
         }
         this.scopeFrame.set("$$", {value: process.pid.toString(), isExported: true, isLocal: false, isReadonly: false});
         this.scopeFrame.set("0", {value: "Git_Cli", isExported: false, isLocal: false, isReadonly: false});
+        this.scopeFrame.set("?", {value: "0", isExported: false, isLocal: false, isReadonly: false});
     }
 
     public pushFunction(name: string, commands: CommandListNode) : void{
@@ -60,6 +61,19 @@ export class Environment {
             }
         }
         this.scopeStack[0]!.set(name,newVar);
+    }
+    public snapshot() {
+        return {
+            scopes: this.scopeStack.map(f => new
+            Map(Array.from(f, ([k, v]) => [k, { ...v }]))),
+            funcs: new Map(this.funcTable),
+        };
+    }
+    public restore(snap: { scopes: Array<Map<string, ShellVariable>>,
+                           funcs: Map<string, CommandListNode> }) 
+    {
+        this.scopeStack = snap.scopes;
+        this.funcTable = snap.funcs;
     }
     public setPositional(args : string[]) : void{
         let topFrame = this.scopeStack[this.scopeStack.length - 1];
@@ -109,4 +123,5 @@ export class Environment {
     public setExitCode(code: number) : void{
         this.scopeStack[0]!.set("?", {isExported: false, isReadonly: false, isLocal: false, value: code.toString()})
     }
+
 }
