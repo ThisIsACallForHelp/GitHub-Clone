@@ -2,10 +2,11 @@
   "dependencies": {
     "dotenv": "^17.4.2",
     "kysely": "^0.29.5",
+    "mongoose": "^9.13.6",
     "pg": "^8.23.0"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.21.0"
   }
 }
