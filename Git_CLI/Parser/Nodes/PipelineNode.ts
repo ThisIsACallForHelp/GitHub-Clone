@@ -4,10 +4,11 @@ import { Statement } from "./Statement.ts";
 
 export class PipelineNode extends Statement{
     public commands : CommandListNode;
-
-    public constructor(astToken : TokenModel, Commands: CommandListNode)
+    public isNegated : boolean;
+    public constructor(astToken : TokenModel, Commands: CommandListNode, negated : boolean = false )
     {
         super(astToken);
         this.commands = Commands;
+        this.isNegated = negated;
     }
 }

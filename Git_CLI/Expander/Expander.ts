@@ -11,6 +11,8 @@ import { Evaluator } from '../Evaluator/Eval.ts';
 import { CommandSubNode } from '../Parser/Nodes/CommandSubNode.ts';
 import { TokenModel } from '../Lexer/TokenModel.ts';
 import { StringNode } from '../Parser/Nodes/StringNode.ts';
+import { Parser } from '../Parser/Parser.ts';
+import { Lexer } from '../Lexer/Lexer.ts';
 export class Expander
 {
     constructor(private env: Environment, private evaluator: Evaluator){ }
@@ -19,7 +21,7 @@ export class Expander
         
     }
     public IsChar(char: string) : boolean{
-        return (char>='a' && char<= 'z') || (char>='A' && char<='Z');
+        return (char>='a' && char<= 'z') || (char>='A' && char<='Z') || char === '_';
     }
     public GlobToRegex(pattern: string) : RegExp{
         let regexStr = "";
@@ -44,15 +46,26 @@ export class Expander
         let numberStack : number[] = [];
         let operatorStack : string[] = [];
         let validOpeators = ['-', '+', '*', '/', '%'];
-        let operationOrder = [['+','-'], ['*','/'], ['%'], ['(', ')']];
+        let operationOrder = [['+','-'], ['*','/', '%'], ['u-'], ['(', ')']];
+        let expectValue = true;
+        const applyOp = (op: string) => {
+            if (op === 'u-') {
+                numberStack.push(-numberStack.pop()!);
+                return;
+            }
+            const rightSide = numberStack.pop()!;
+            const leftSide = numberStack.pop()!;
+            numberStack.push(this.CalcExpression(leftSide, op, rightSide));
+        }
         for(let i =0; i < mathExpression.length; i++){
+            if(mathExpression.charAt(i) === ' ') { continue;}
+            if (mathExpression.charAt(i) === '-' && expectValue) {
+                operatorStack.push('u-');
+                continue;
+            }
             if(validOpeators.includes(mathExpression.charAt(i)) || mathExpression.charAt(i) === '('){
                 let currentTop = operatorStack[operatorStack.length - 1] || undefined;
                 let upcomingOperation = mathExpression.charAt(i);
-                if(currentTop === undefined){
-                    operatorStack.push(mathExpression.charAt(i));
-                    continue;
-                }
                 while(operatorStack.length > 0){
                     let top = operatorStack[operatorStack.length - 1]!;
                     if(top === '('){
@@ -63,13 +76,10 @@ export class Expander
                     if(TopOperationIndex < upcomingOperationIndex){
                         break;
                     }
-                    operatorStack.pop();
-                    let rightSide = numberStack.pop()!;
-                    let leftSide = numberStack.pop()!;
-                    let result = this.CalcExpression(leftSide, top, rightSide);
-                    numberStack.push(result);
+                    applyOp(operatorStack.pop()!);
                 }
                 operatorStack.push(upcomingOperation);
+                expectValue = true;
             }
             else if(this.IsChar(mathExpression.charAt(i))){
                 let varName : string = "";
@@ -80,6 +90,7 @@ export class Expander
                 i--;
                 let expandedVar : number = +(this.env.getVariable(varName)?.value ?? 0) || 0;
                 numberStack.push(expandedVar);
+                expectValue = false;
             }
             else if(this.IsDigit(mathExpression.charAt(i))){
                 let numberStr : number = 0;
@@ -89,28 +100,23 @@ export class Expander
                     i++;
                 }
                 i--;
+                expectValue = false;
                 numberStack.push(numberStr);
             }
             else if(mathExpression.charAt(i) === ')'){
+                expectValue = false;
                 let operator = '';
                 let numberTop : number = 0;
                 let secondNum : number = 0;
                 while(operatorStack[operatorStack.length - 1] !== '('){
-                    numberTop = numberStack.pop()!;
-                    operator = operatorStack.pop()!;
-                    secondNum = numberStack.pop()!;
-                    let result = this.CalcExpression(secondNum, operator, numberTop);
-                    numberStack.push(result);
+                    applyOp(operatorStack.pop()!);
                 }
                 operatorStack.pop();
+                expectValue = false;
             }
         }
         while(operatorStack.length !== 0){
-            let rightSide = numberStack.pop()!;
-            let operator = operatorStack.pop()!;
-            let leftSide = numberStack.pop()!;
-            let result = this.CalcExpression(leftSide, operator, rightSide);
-            numberStack.push(result);
+            applyOp(operatorStack.pop()!);
         }
         return numberStack.pop()!;
     }
@@ -210,24 +216,94 @@ export class Expander
         let expandedVars : Expression[] = [];
         for(let i = 0; i < parts.length; i++){
             const currToken = parts[i];
-            if(currToken instanceof VariableBracedNode || currToken instanceof VariableNode){
-                let varName = currToken.name;
-                let variableValue = this.env.getVariable(varName)?.value || "";
+            if (currToken instanceof VariableBracedNode) {
+                const varName = currToken.name;
+                const val = this.env.getVariable(varName)?.value;
+                const isSet = val !== undefined && val !== "";
+                const fallbackVal = currToken.defaultValue ?
+                    (this.ExpandArgs([currToken.defaultValue])[0] ?? "")
+                    : "";
+                let resolved = val ?? "";
+                if (currToken.fallback ===
+                Tokens.DEFAULT_FALLBACK) {
+                    resolved = isSet ? val! : fallbackVal;
+                } else if (currToken.fallback ===
+                Tokens.ASSIGN_FALLBACK) {
+                    if (isSet) {
+                        resolved = val!;
+                    } else {
+                        this.env.setVariable(varName,
+                        fallbackVal);
+                        resolved = fallbackVal;
+                    }
+                } else if (currToken.fallback ===
+                Tokens.ALTERNATE_FALLBACK) {
+                    resolved = isSet ? fallbackVal : "";
+                } else if (currToken.fallback ===
+                Tokens.ERROR_FALLBACK) {
+                    if (!isSet) {
+                        throw new Error(`${varName}:  ${fallbackVal || "parameter null or not set"}`);
+                    }
+                    resolved = val!;
+                }
                 expandedVars.push(new WordNode(
-                    new TokenModel(Tokens.EXPANDED_WORD, variableValue, currToken.astToken.StartingPosition,
+                    new TokenModel(Tokens.EXPANDED_WORD,
+                    resolved,
+                    currToken.astToken.StartingPosition,
                     currToken.astToken.tokenLine),
-                    variableValue
+                    resolved
                 ));
             }
             else if(currToken instanceof StringNode && currToken.astToken.TokenType === Tokens.DOUBLE_QUOTE_STRING){
-                const expanded = currToken.astToken.TokenValue.replace(
-                    /\$\{([^}]+)\}|\$([a-zA-Z_][a-zA-Z0-9_]*|[0-9]+|[?*@$\-!#])/g,
-                    (_m, braced, simple) => {
+                const withSubs = currToken.astToken.TokenValue.replace(
+                    /(\\)?\$\(([^)]+)\)/g,
+                    (_m, slash, inner) => {
+                        if(slash) { return `\\$(${inner})`;}
+                        const lx = new Lexer(inner);
+                        const toks = [];
+                        let token = lx.GetNextToken();
+                        while(token && token.TokenType !== Tokens.EOF){
+                            toks.push(token);
+                            token = lx.GetNextToken();
+                        }
+                        toks.push(token);
+                        const prog = new Parser(toks).parseProgram();
+                        const res = this.evaluator.evaluate(prog, true);
+                        return (res?.toString() ?? "").replace(/\r?\n/g, " ").trimEnd();
+                    }
+                );
+                const expanded = withSubs.replace(
+                    /\\([$\\])|\$\{([^}]+)\}|\$([a-zA-Z_][a-zA-Z0-9_]*|[0-9]+|[?*@$\-!#])/g,
+                    (_m, escaped ,braced, simple) => {
+                        if(escaped) { return escaped;}
                         if (braced && braced.includes(":-")) {
                             const [name, fallback] = braced.split(":-", 2);
                             const val = this.env.getVariable(name!)?.value;
                             return val !== undefined && val !== "" ? val :
                             (fallback ?? "");
+                        }
+                        else if (braced && braced.includes(":+")) {
+                            const [name, alt = ""] = braced.split(":+", 2);
+                            const variable = this.env.getVariable(name!);
+                            return (variable?.value !== undefined && variable.value !== "") ? alt : "";
+                        }
+                        else if (braced && braced.includes(":=")) {
+                            const [name, def = ""] = braced.split(":=", 2);
+                            const variable = this.env.getVariable(name!);
+                            if (variable?.value !== undefined && variable.value !== "") {
+                                return variable.value;
+                            }
+                            this.env.setVariable(name!, def);
+                            return def;
+                        }
+                        else if(braced && braced.includes(":?")){
+                            const [name, msg = "When using the :? fallback, the value must be set"] 
+                                             = braced.split(":?",2);
+                            const varInfo = this.env.getVariable(name);
+                            if(varInfo?.value === undefined || varInfo.value === ""){
+                                throw new Error(`${name}: ${msg}`);
+                            }
+                            return varInfo.value;
                         }
                         return this.env.getVariable(braced ?? simple)?.value
                         ?? "";
@@ -238,6 +314,15 @@ export class Expander
                     currToken.astToken.tokenLine),
                     expanded
                 ));
+            }
+            else if(currToken instanceof VariableNode){
+                const varName = currToken.name;
+                const value = this.env.getVariable(varName)?.value || "";
+                expandedVars.push(new WordNode(new TokenModel(Tokens.EXPANDED_WORD, value, 
+                                               currToken.astToken.StartingPosition, 
+                                               currToken.astToken.tokenLine),
+                                               value)
+                                )
             }
             else{
                 expandedVars.push(currToken!);
@@ -269,18 +354,20 @@ export class Expander
         let rawStrings : string[] = [];
         splitWords.forEach(Word => {
             const rawWord = Word
-           if(rawWord instanceof WordNode){
-                rawStrings.push(rawWord.raw);
-           } 
-           else if(rawWord instanceof Expression){
-                rawStrings.push(rawWord.astToken.TokenValue);
-           } 
-           else{
-            rawStrings.push(Word.toString());
-           }
+            if(rawWord instanceof WordNode){
+                rawStrings.push(...this.FileExpander([rawWord.raw]));
+            }
+            else if(Word instanceof StringNode){
+                rawStrings.push(Word.astToken.TokenValue);
+            }
+            else if(Word instanceof Expression){
+                rawStrings.push(Word.astToken.TokenValue);
+            }
+            else{
+                rawStrings.push(Word.toString());
+            }
         });
-        let fileExpanded = this.FileExpander(rawStrings);
-        return fileExpanded;
+        return rawStrings;
     }
     public ExpandCommands(parts : Expression[]){
         let expandedCommands : Expression[] = [];

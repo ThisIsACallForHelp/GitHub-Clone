@@ -17,7 +17,7 @@ import { CommandListNode } from "./Nodes/CommandListNode.ts";
 import { CommandSubNode } from "./Nodes/CommandSubNode.ts";
 import { FunctionNode } from "./Nodes/FunctionNode.ts";
 import { HereDocNode } from "./Nodes/HereDocNode.ts";
-import { LogicalExpressionNode } from "./Nodes/LogicalExpressionNode.ts";
+import { LogicalStatementNode } from "./Nodes/LogicalStatementNode.ts";
 import { SimpleCommandNode } from "./Nodes/SimpleCommandNode.ts";
 import { StringNode } from "./Nodes/StringNode.ts";
 import { SubshellNode } from "./Nodes/SubshellNode.ts";
@@ -89,6 +89,20 @@ export class Parser{
         return this._lexerTokens[this._position]!;
     }
     parseStatement() : Statement | null{
+        let left = this.parseSingleStatement();
+        if(!left) { return null;}
+        let current = this.getCurrTokenModel();
+        while(current && (current.TokenType === Tokens.AND ||  current.TokenType === Tokens.OR)){
+            const op = current.TokenType;
+            this.advance()!;
+            const right = this.parseSingleStatement();
+            if(!right) { throw new Error("expected statement after logical operator");}
+            left = new LogicalStatementNode(current, left, right, op);
+            current = this.getCurrTokenModel();
+        }
+        return left;
+    }
+    parseSingleStatement() : Statement | null{
         let currentToken = this.getCurrTokenModel();
         if(!currentToken || currentToken.TokenType === Tokens.EOF){
             return null;
@@ -151,21 +165,7 @@ export class Parser{
         return (expressionParser) ? expressionParser() : null;
     }
     parseExpression() : Expression | null{
-        let astToken : TokenModel = this.getCurrTokenModel();
-        let leftSide : Expression = this.parsePrimaryExpression()!;
-        if(!leftSide){
-            return null;
-        }
-        let peekedToken = this.getCurrTokenModel()?.TokenType ?? null;
-        while(peekedToken && (peekedToken === Tokens.AND || peekedToken === Tokens.OR)){
-            
-            let operator = this.getCurrTokenModel();
-            this.advance();
-            let rightSide = this.parsePrimaryExpression();
-            peekedToken = this.getCurrTokenModel()?.TokenType ?? null;
-            leftSide = new LogicalExpressionNode(astToken, leftSide, rightSide!, operator!.TokenType);
-        }
-        return leftSide;
+        return this.parsePrimaryExpression();
     }
     parseIfStatement() : IfNode{
         let astToken = this.getCurrTokenModel();
@@ -209,7 +209,7 @@ export class Parser{
     parseWhileLoop() : WhileNode{
         let astToken : TokenModel = this.getCurrTokenModel();
         this.matchAndMove(Tokens.WHILE);
-        const condition = this.parseExpression();
+        const condition = this.parseCommandList(Tokens.WHILE, [Tokens.DO]);
         this.matchAndMove(Tokens.DO);
         const loopBody = this.parseCommandList(Tokens.WHILE, [Tokens.DONE]);
         this.matchAndMove(Tokens.DONE);
@@ -272,7 +272,7 @@ export class Parser{
             currentToken = this.getCurrTokenModel();
         }
         const commandList = new CommandListNode(astToken, seperatedCommands);
-        return new PipelineNode(astToken, commandList);
+        return new PipelineNode(astToken, commandList, !!isNegated);
     }
     parseArgs() : ArgumentNode{
         let astToken : TokenModel = this.getCurrTokenModel();
@@ -345,9 +345,8 @@ export class Parser{
     }
     parseUntilLoop() : UntilNode{
         let astToken : TokenModel = this.getCurrTokenModel();
-        this.advance(); //consume the until token
-        let condition = this.parseExpression();
-        this.matchAndMove(Tokens.SEMICOLON);
+        this.advance(); 
+        const condition = this.parseCommandList(Tokens.UNTIL, [Tokens.DO]);
         this.matchAndMove(Tokens.DO);
         let codeBlock = this.parseCommandList(Tokens.UNTIL, [Tokens.DONE]);
         this.matchAndMove(Tokens.DONE);
@@ -387,6 +386,7 @@ export class Parser{
         let codeBlock : Statement[]  = [];
         let currentToken = this.getCurrTokenModel()?.TokenType;
         while(true){
+            const startPos = this._position;
             currentToken = this.getCurrTokenModel()?.TokenType;
             if(currentToken === undefined || currentToken === Tokens.EOF || stopTokens.includes(currentToken)){
                 break;
@@ -397,6 +397,9 @@ export class Parser{
             }
             else{
                 this.advance();
+            }
+            if(this._position === startPos){
+                throw new Error(`unexpected token: ${this.getCurrTokenModel().TokenValue}`);
             }
         }
         return new CommandListNode(astToken,codeBlock);
@@ -440,12 +443,14 @@ export class Parser{
         const content : string = this.matchAndMove(Tokens.HEREDOC).TokenValue;
         return new HereDocNode(astToken, content, delimeter!, command!);
     }
-    parseLogicalExpression() : LogicalExpressionNode{
-        const astToken : TokenModel = this.getCurrTokenModel();
-        const leftSide = this.parseExpression();
-        const operator = this.advance();
-        const right = this.parseExpression();
-        return new LogicalExpressionNode(astToken,leftSide!, right!, operator!.TokenType);
+    parseLogicalStatement() : LogicalStatementNode{
+        const astToken = this.getCurrTokenModel();
+        const left  :Statement= this.parseStatement()!;
+        const operator : Tokens.AND | Tokens.OR = (this.getCurrTokenModel()!.TokenType === Tokens.OR) 
+                                                  ? Tokens.OR : Tokens.AND;
+        this.advance();
+        const right : Statement= this.parseStatement()!;
+        return new LogicalStatementNode(astToken, left, right, operator);
     }
     parseProgram() : ProgramNode{
         let astToken : TokenModel = this.getCurrTokenModel();
@@ -463,7 +468,7 @@ export class Parser{
             Tokens.PIPE_AND, Tokens.SEMICOLON,
             Tokens.BACKGROUND, Tokens.EOF, Tokens.CLOSE_BRACE,
             Tokens.AND, Tokens.OR, Tokens.CLOSE_PARENTHESIS,
-            
+            Tokens.COMMAND_SUB_BACKTICK, Tokens.DO,
             Tokens.DONE, Tokens.ENDCASE, Tokens.ENDIF,
             Tokens.THEN, Tokens.ELIF, Tokens.CLOSE_BRACE
         ];
@@ -483,15 +488,15 @@ export class Parser{
             ){
                 assignments.push(this.parseAssignment());
                 currentToken = this.getCurrTokenModel();
-                continue;
             }
-            if(!variableName){
+            else if(!variableName){
                 variableName = this.parseExpression();
                 currentToken = this.getCurrTokenModel();
-                continue;
             }
-            args.push(this.parseArgs()!);
-            currentToken = this.getCurrTokenModel();
+            else{
+                args.push(this.parseArgs()!);
+                currentToken = this.getCurrTokenModel();
+            }
             if(startPosition === this._position){
                 throw new Error("unexpected token while parsing args");
             }

@@ -28,6 +28,7 @@ export enum Tokens{
     ASTRIX_EQUALS,
     SLASH_EQUALS,
     PIPE,
+    COLON,
     PIPE_AND,
     AND,
     AND_EQUALS,

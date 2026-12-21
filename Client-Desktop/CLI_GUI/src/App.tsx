@@ -15,7 +15,7 @@ const getInitialPrompt = () => {
       return `${api.systemInfo.username}@${api.systemInfo.hostname}:${api.systemInfo.cwd}$`;
     }
   } catch {}
-  return 'user@git-shell:~$';
+  return 'user@quant-shell:~$';
 };
 
 export default function App() {
@@ -85,13 +85,13 @@ greet`);
     setHistoryIndex(-1);
     setCommand('');
 
-    if (trimmed === 'git expand') {
+    if (trimmed === 'quant expand') {
       setIsEditorOpen(true);
       addEntry(trimmed, '⚡ Multi-line script editor expanded.');
       return;
     }
 
-    if (trimmed === 'git collapse') {
+    if (trimmed === 'quant collapse') {
       setIsEditorOpen(false);
       addEntry(trimmed, 'Script editor collapsed.');
       return;
@@ -177,12 +177,12 @@ greet`);
           <span className="light minimize" />
           <span className="light maximize" />
         </div>
-        <div className="window-title">Git Shell Desktop • [CLI + IDE]</div>
+        <div className="window-title">Quant Shell Desktop • [CLI + IDE]</div>
         <div className="header-actions">
           <button
             id="toggle-editor-btn"
             onClick={() => setIsEditorOpen((prev) => !prev)}
-            title="Toggle Script Editor (or type 'git expand')"
+            title="Toggle Script Editor (or type 'quant expand')"
           >
             {isEditorOpen ? '✕ Close Editor' : '⚡ Script Editor'}
           </button>
@@ -235,9 +235,9 @@ greet`);
 | |__| | | |_  |____/| | | |  __/ | |
  \\_____|_|\\__|       |_| |_|\\___|_|_|`}
             </pre>
-            <p>Welcome to <strong>Git Shell Desktop</strong>! React Terminal Edition.</p>
+            <p>Welcome to <strong>Quant Shell Desktop</strong>! React Terminal Edition.</p>
             <p>Type commands below and hit <kbd>Enter</kbd>.</p>
-            <p>💡 Tip: Type <span className="highlight">git expand</span> to open the multi-line script editor.</p>
+            <p>💡 Tip: Type <span className="highlight">quant expand</span> to open the multi-line script editor.</p>
           </div>
           {entries.map((entry) => (
             <div key={entry.id} className="command-entry">
@@ -262,7 +262,7 @@ greet`);
             value={command}
             onChange={(e) => setCommand(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Type a command (e.g. echo hello, git expand)..."
+            placeholder="Type a command (e.g. echo hello, quant expand)..."
           />
         </form>
       </main>

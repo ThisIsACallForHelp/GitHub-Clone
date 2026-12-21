@@ -35,6 +35,7 @@ export class Lexer{
 
     private static readonly SymbolMap = new Map<string, Tokens>([
         ["|", Tokens.PIPE],
+        [":", Tokens.COLON],
         ["|&", Tokens.PIPE_AND],
         ["&&", Tokens.AND],
         ["||", Tokens.OR],
@@ -107,7 +108,7 @@ export class Lexer{
         return Lexer.SymbolMap.has(Test);
     }
     private CheckIfChar(Test : string) : boolean{
-        return (/^[a-zA-Z]$/.test(Test)) || Test.includes('_') || ['?','*','@','-','$','!', '.', '/'].includes(Test);
+        return (/^[a-zA-Z]$/.test(Test)) || Test.includes('_') || ['?','@','$','!', '.', '/', '~', '*', '-'].includes(Test);
     }
     private CheckIfNumber(Test : string) : boolean{
         if(Test >= '0' && Test <= '9'){
@@ -163,7 +164,7 @@ export class Lexer{
             this.MovePtr(1); 
             return new TokenModel(Tokens.SINGLE_QUOTE_STRING, tokenValue, startPos, this._lineNumber);
         }
-        else if(this.CheckIfSymbol(currentChar)){
+        else if(this.CheckIfSymbol(currentChar) || (NextChar !== '\0' && this.CheckIfSymbol(currentChar + NextChar))){
             const startPos = this._charNumber;
             tokenValue = currentChar;
             while(true){
@@ -188,6 +189,9 @@ export class Lexer{
             const startPos = this._charNumber;
             tokenValue = currentChar;
             while(NextChar !== '\0' && (this.CheckIfChar(NextChar) || this.CheckIfNumber(NextChar))){
+                if(['*', '-', '/'].includes(NextChar) && this.Peek(2) === '='){
+                    break;
+                }
                 currentChar = this.MovePtr(1);
                 NextChar = this.Peek(1);
                 tokenValue += currentChar;
@@ -214,7 +218,7 @@ export class Lexer{
                 if (ch === '\\') {
                     const esc = this.MovePtr(1);
                     if (esc === '\0') {break;}
-                    tokenValue += esc;
+                    tokenValue += (esc === '"') ? '"' : ('\\' + esc);
                     ch = this.MovePtr(1);
                 } else {
                     tokenValue += ch;
