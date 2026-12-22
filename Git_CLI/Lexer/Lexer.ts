@@ -34,8 +34,8 @@ export class Lexer{
     ]);
 
     private static readonly SymbolMap = new Map<string, Tokens>([
-        // NOTE: Order matters! Longer symbols must come before their shorter prefixes
-        // so the greedy scanner extends correctly.
+        ["|", Tokens.PIPE],
+        [":", Tokens.COLON],
         ["|&", Tokens.PIPE_AND],
         ["||", Tokens.OR],
         ["|", Tokens.PIPE],
@@ -78,10 +78,9 @@ export class Lexer{
         [":=", Tokens.ASSIGN_FALLBACK],
         [":+", Tokens.ALTERNATE_FALLBACK],
         [":?", Tokens.ERROR_FALLBACK],
-        ["`", Tokens.COMMAND_SUB_BACKTICK],
-        ["[[", Tokens.DOUBLE_OPEN_SQUARED],
-        ["]]", Tokens.DOUBLE_CLOSE_SQUARED],
-        ["#", Tokens.COMMENT],
+        ["))", Tokens.END_ARITHMETIC],
+        ["+", Tokens.PLUS],
+        ["%", Tokens.MODULO],
     ]);
     private _lineNumber : number = 0;
     private _charNumber : number = 0;
@@ -99,18 +98,19 @@ export class Lexer{
     }
     public MovePtr(Offset : number) : string{
         if(this._TextPosition + Offset >= this.Text.length){
+            this._TextPosition = this.Text.length;
             return '\0'; 
         }
-        this._TextPosition += Offset; //increment the position by the offset 
+        this._TextPosition += Offset;
         this._charNumber += Offset;
-        return this.Text[this._TextPosition]!; //return the next char and increment the position 
+        return this.Text[this._TextPosition]!; 
     }
 
     private CheckIfSymbol(Test: string ) : boolean{
         return Lexer.SymbolMap.has(Test);
     }
     private CheckIfChar(Test : string) : boolean{
-        return (/^[a-zA-Z]$/.test(Test)) || Test.includes('_') || ['?','*','@','-','$','!'].includes(Test);
+        return (/^[a-zA-Z]$/.test(Test)) || Test.includes('_') || ['?','@','$','!', '.', '/', '~', '*', '-'].includes(Test);
     }
     private CheckIfNumber(Test : string) : boolean{
         if(Test >= '0' && Test <= '9'){
@@ -127,28 +127,21 @@ export class Lexer{
         if(this._TextPosition >= this.Text.length){
             return new TokenModel(Tokens.EOF, "\0", this._charNumber, this._lineNumber);
         }
-        if(currentChar === '\n'){
-            this._charNumber = 0;
-            while(currentChar !== '\0' && currentChar === '\n'){
-                this._lineNumber++;
+        if(currentChar === '\n' || currentChar === '\t' || currentChar === ' ' || currentChar === '\r'){
+            if(currentChar === '\n') { this._charNumber = 0;}
+            while(currentChar === '\n' || currentChar === '\t' || currentChar === ' ' || currentChar === '\r'){
+                let newLineAddition = (currentChar === '\n') ? 1 : 0;
+                let newCharAddition = 0;
+                if(currentChar !== '\n'){
+                    if(currentChar === '\t') { newCharAddition = 3;}
+                    else { newCharAddition = 1;}
+                }
+                this._lineNumber += newLineAddition;
+                this._charNumber += newCharAddition;
                 currentChar = this.MovePtr(1);
             }
             return this.GetNextToken();
         }
-        else if(currentChar === ' '){
-            while(currentChar !== '\0' && currentChar === ' '){
-                this._charNumber++;
-                currentChar = this.MovePtr(1);
-            }
-            return this.GetNextToken();
-        }
-        else if(currentChar === '\t'){
-            while(currentChar !== '\0' && currentChar === '\t'){
-                currentChar = this.MovePtr(1);
-            }
-            return this.GetNextToken();
-        }
-
         if(currentChar === '\0'){
             return new TokenModel(Tokens.EOF, "\0", this._charNumber, this._lineNumber);
         }
@@ -156,8 +149,9 @@ export class Lexer{
             const startPos : number = this._charNumber;
             let Curr : string = this.Peek(0);
             while(Curr !== '\0' && Curr !== '\n'){
-                tokenValue += this.MovePtr(1);
                 Curr = this.Peek(0);
+                tokenValue += Curr;
+                this.MovePtr(1);
             }
             return new TokenModel(Tokens.COMMENT, tokenValue, startPos, this._lineNumber);
         }
@@ -166,13 +160,16 @@ export class Lexer{
             const startPos = this._TextPosition;
             let CurrChar = this.Peek(0);
             while(CurrChar !== '\0' && CurrChar !== '\''){
-                tokenValue += this.MovePtr(1);
-                CurrChar = this.Peek(0);
+                tokenValue += CurrChar;
+                CurrChar = this.MovePtr(1);
             }
             this.MovePtr(1); 
-            return new TokenModel(Tokens.STRING, tokenValue, startPos, this._lineNumber);
+            return new TokenModel(Tokens.SINGLE_QUOTE_STRING, tokenValue, startPos, this._lineNumber);
         }
-        else if(this.CheckIfSymbol(currentChar)){
+        else if(this.CheckIfSymbol(currentChar) || (NextChar !== '\0' && this.CheckIfSymbol(currentChar + NextChar))
+                && (this.CheckIfSymbol(currentChar + NextChar) 
+                && !(currentChar === '-' && NextChar ==='-' &&
+                    this.CheckIfChar(this.Peek(2))))){
             const startPos = this._charNumber;
             tokenValue = currentChar;
             while(true){
@@ -182,13 +179,14 @@ export class Lexer{
                 }
                 const tempSymbol = tokenValue + next;
                 if(Lexer.SymbolMap.has(tempSymbol)){
-                    this.MovePtr(1);
                     tokenValue += next;
+                    this.MovePtr(1);
                 }
                 else{
                     break;
                 }
             }
+            this.MovePtr(1);
             return new TokenModel(Lexer.SymbolMap.get(tokenValue) || Tokens.UNKNOWN_TOKEN,
              tokenValue, startPos, this._lineNumber);
         }
@@ -196,10 +194,14 @@ export class Lexer{
             const startPos = this._charNumber;
             tokenValue = currentChar;
             while(NextChar !== '\0' && (this.CheckIfChar(NextChar) || this.CheckIfNumber(NextChar))){
+                if(['*', '-', '/'].includes(NextChar) && this.Peek(2) === '='){
+                    break;
+                }
                 currentChar = this.MovePtr(1);
                 NextChar = this.Peek(1);
                 tokenValue += currentChar;
             }
+            this.MovePtr(1);
             return new TokenModel(Lexer.KeywordMap.get(tokenValue) || Tokens.WORD,
              tokenValue, startPos, this._lineNumber);
         }
@@ -210,29 +212,32 @@ export class Lexer{
                 tokenValue += this.MovePtr(1);
                 NextChar = this.Peek(1);
             }
+            this.MovePtr(1);
             return new TokenModel(Tokens.NUMBER, tokenValue, startPos, this._lineNumber);
         }
         else if(currentChar === '"'){
             const startPos = this._charNumber;
             this.MovePtr(1);
             let ch = this.Peek(0);
-            while(ch !== '\0' && ch !== '"'){
-                if(ch === '\\'){
-                    this.MovePtr(1);
-                    const esc = this.Peek(0);
-                    if(esc === '\0') break;
-                    tokenValue += this.MovePtr(1);
+            while (ch !== '\0' && ch !== '"') {
+                if (ch === '\\') {
+                    const esc = this.MovePtr(1);
+                    if (esc === '\0') {break;}
+                    tokenValue += (esc === '"') ? '"' : ('\\' + esc);
+                    ch = this.MovePtr(1);
                 } else {
-                    tokenValue += this.MovePtr(1);
+                    tokenValue += ch;
+                    ch = this.MovePtr(1);
                 }
-                ch = this.Peek(0);
             }
             if(this.Peek(0) === '"'){
                 this.MovePtr(1); 
-                return new TokenModel(Tokens.STRING, tokenValue, startPos, this._lineNumber);
+                return new TokenModel(Tokens.DOUBLE_QUOTE_STRING, tokenValue, startPos, this._lineNumber);
             }
+            this.MovePtr(1);
             return new TokenModel(Tokens.UNKNOWN_TOKEN, tokenValue, startPos, this._lineNumber);
         }
+        this.MovePtr(1);
         return new TokenModel(Tokens.UNKNOWN_TOKEN, "\0", this._charNumber, this._lineNumber);    
     }
 }
