@@ -19,7 +19,7 @@ export class Environment {
                 this.scopeFrame.set(key, {value, isExported: true, isLocal: false, isReadonly: false})
             }
         }
-        this.scopeFrame.set("$$", {value: process.pid.toString(), isExported: true, isLocal: false, isReadonly: false});
+        this.scopeFrame.set("$", {value: process.pid.toString(), isExported: true, isLocal: false, isReadonly: false});
         this.scopeFrame.set("0", {value: "Git_Cli", isExported: false, isLocal: false, isReadonly: false});
         this.scopeFrame.set("?", {value: "0", isExported: false, isLocal: false, isReadonly: false});
     }

@@ -149,6 +149,7 @@ export class Parser{
         type tokenFunc = () => Expression;
         const funcsForEachToken = new Map<Tokens,tokenFunc>([
             [Tokens.WORD, () => this.parseWord()],
+            [Tokens.IN, () => this.parseWord()],
             [Tokens.NUMBER, () => this.parseWord()],
             [Tokens.STRING, () => this.parseString()],
             [Tokens.VARIABLE, () => this.parseVars()],
@@ -174,10 +175,8 @@ export class Parser{
         this.matchAndMove(Tokens.SEMICOLON);
         this.matchAndMove(Tokens.THEN);
         let ifTrue : CommandListNode = this.parseCommandList(Tokens.THEN, [Tokens.ENDIF, Tokens.ELSE, Tokens.ELIF]);
-        
         let elseClause = null;
         let stopToken = this.getCurrTokenModel()?.TokenType;
-        
         if(stopToken === Tokens.ELIF ){ 
             elseClause = this.parseIfStatement();
         }
@@ -232,7 +231,7 @@ export class Parser{
                 let currentToken = this.getCurrTokenModel();
                 if(currentToken!.TokenType === Tokens.WORD || currentToken!.TokenType === Tokens.STRING 
                     || currentToken!.TokenType === Tokens.VARIABLE || currentToken!.TokenType === Tokens.DOUBLE_QUOTE_STRING ||
-                    currentToken!.TokenType === Tokens.SINGLE_QUOTE_STRING
+                    currentToken!.TokenType === Tokens.SINGLE_QUOTE_STRING || currentToken!.TokenType === Tokens.NUMBER
                 ){
                     patterns.push(currentToken!.TokenValue);
                     this.advance();
@@ -280,6 +279,7 @@ export class Parser{
         type parseFunc = () => Expression;
         let tokensAndFuncs = new Map<Tokens,parseFunc>([
             [Tokens.WORD,() => this.parseWord()],
+            [Tokens.IN, () => this.parseWord()],
             [Tokens.TIME, () => this.parseWord()],
             [Tokens.EXIT, () => this.parseWord()],
             [Tokens.RETURN, () => this.parseWord()],
@@ -356,10 +356,42 @@ export class Parser{
         let astToken : TokenModel = this.getCurrTokenModel();
         this.matchAndMove(Tokens.ARITHMETIC);
         const parts : String[] = [];
-        let tokenType = this.getCurrTokenModel().TokenType;
-        while(tokenType != Tokens.EOF && tokenType != Tokens.END_ARITHMETIC){
-            parts.push(this.getCurrTokenModel().TokenValue);
-            tokenType = this.advance()!.TokenType;
+        let depth = 0;
+        let currToken = this.getCurrTokenModel();
+        while(currToken.TokenType != Tokens.EOF){
+            if(currToken.TokenType === Tokens.OPEN_PARENTHESIS){
+                depth++;
+                parts.push(currToken.TokenValue);
+                this.advance();
+            }
+            else if(currToken.TokenType === Tokens.CLOSE_PARENTHESIS){
+                depth--;
+                parts.push(currToken.TokenValue);
+                this.advance();
+            }
+            else if(currToken.TokenType === Tokens.END_ARITHMETIC){
+                if(depth === 0){
+                    break;
+                }
+                else if(depth === 1){
+                    parts.push(")");
+                    this.advance();
+                    this.advance();
+                    const capturedExp = new Expression(new TokenModel(Tokens.ARITHMETIC, parts.join(" ")
+                                        ,currToken.StartingPosition, currToken.tokenLine));
+                    return new ArithmeticNode(astToken, capturedExp);
+                }
+                else{
+                    depth -= 2;
+                    parts.push("))");
+                    this.advance();
+                }
+            }
+            else{
+                parts.push(currToken.TokenValue);
+                this.advance();
+            }
+            currToken = this.getCurrTokenModel();
         }
         this.matchAndMove(Tokens.END_ARITHMETIC);
         const expToken = new Expression(new TokenModel(Tokens.ARITHMETIC, parts.join(""), 
@@ -464,6 +496,7 @@ export class Parser{
         let variableName : Expression | null = null;
         let args : ArgumentNode[] = [];
         const commandTerminators = [
+            Tokens.COMMENT,
             Tokens.PIPE, Tokens.DOUBLE_SEMICOLON,
             Tokens.PIPE_AND, Tokens.SEMICOLON,
             Tokens.BACKGROUND, Tokens.EOF, Tokens.CLOSE_BRACE,

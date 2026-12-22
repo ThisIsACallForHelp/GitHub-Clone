@@ -164,7 +164,10 @@ export class Lexer{
             this.MovePtr(1); 
             return new TokenModel(Tokens.SINGLE_QUOTE_STRING, tokenValue, startPos, this._lineNumber);
         }
-        else if(this.CheckIfSymbol(currentChar) || (NextChar !== '\0' && this.CheckIfSymbol(currentChar + NextChar))){
+        else if(this.CheckIfSymbol(currentChar) || (NextChar !== '\0' && this.CheckIfSymbol(currentChar + NextChar))
+                && (this.CheckIfSymbol(currentChar + NextChar) 
+                && !(currentChar === '-' && NextChar ==='-' &&
+                    this.CheckIfChar(this.Peek(2))))){
             const startPos = this._charNumber;
             tokenValue = currentChar;
             while(true){

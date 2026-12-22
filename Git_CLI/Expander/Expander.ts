@@ -81,6 +81,32 @@ export class Expander
                 operatorStack.push(upcomingOperation);
                 expectValue = true;
             }
+            else if (mathExpression.charAt(i) === '$') {
+            i++;
+            while (mathExpression.charAt(i) === ' ') { i++; }
+            let varName = "";
+            if (this.IsDigit(mathExpression.charAt(i))) {
+                while (this.IsDigit(mathExpression.charAt(i))) {
+                    varName += mathExpression.charAt(i);
+                    i++;
+                }
+            } else if (this.IsChar(mathExpression.charAt(i))) {
+                while (this.IsChar(mathExpression.charAt(i)) ||
+                this.IsDigit(mathExpression.charAt(i))) {
+                    varName += mathExpression.charAt(i);
+                    i++;
+                }
+            } else if (['?', '#',
+            '$'].includes(mathExpression.charAt(i))) {
+                varName = mathExpression.charAt(i);
+                i++;
+            }
+            i--;
+            let expandedVar: number =
+            +(this.env.getVariable(varName)?.value ?? 0) || 0;
+            numberStack.push(expandedVar);
+            expectValue = false;
+        }
             else if(this.IsChar(mathExpression.charAt(i))){
                 let varName : string = "";
                 while(this.IsChar(mathExpression.charAt(i))){
@@ -255,7 +281,12 @@ export class Expander
                 ));
             }
             else if(currToken instanceof StringNode && currToken.astToken.TokenType === Tokens.DOUBLE_QUOTE_STRING){
-                const withSubs = currToken.astToken.TokenValue.replace(
+                const expandedArith = currToken.astToken.TokenValue.replace(
+                    /(\\)?\$\(\(([\s\S]*?)\)\)/g,
+                    (_m, slash, inner) => slash ? `\\$((${inner}))` :
+                    this.MathEvaluator(inner).toString()
+                );
+                const withSubs = expandedArith.replace(
                     /(\\)?\$\(([^)]+)\)/g,
                     (_m, slash, inner) => {
                         if(slash) { return `\\$(${inner})`;}
@@ -331,19 +362,16 @@ export class Expander
         return expandedVars;
     }
     public TildeExpander(parts : Expression[]){
-        let firstNode = parts[0];
-        if(!(firstNode instanceof WordNode)){
-            return parts;
-        }
-        let rawString = firstNode.raw;
-        if(!rawString.startsWith("~/") && rawString !== "~"){
-            return parts;
-        }
-        let homePath = this.env.getVariable("HOME")?.value || DEFAULT_HOME_PATH;
-        let expandedPath = rawString.replace("~", homePath) || homePath;
-        parts[0] = new WordNode(new TokenModel(Tokens.EXPANDED_TILDE, expandedPath,
-            parts[0]?.astToken.StartingPosition,parts[0]!.astToken.tokenLine), expandedPath);
-        return parts;
+        const homePath = this.env.getVariable("HOME")?.value || DEFAULT_HOME_PATH;
+        return parts.map(part => {
+            if(part instanceof WordNode && (part.raw === "~" || part.raw === "~/")){
+                const extended = part.raw.replace("~", homePath);
+                return new WordNode(new TokenModel(Tokens.EXPANDED_TILDE, extended,
+                    part.astToken.StartingPosition, part.astToken.tokenLine
+                ), extended);
+            }
+            return part;
+        })
     }
     public ExpandArgs(args : Expression[]){
         let expandedTilde = this.TildeExpander(args);
