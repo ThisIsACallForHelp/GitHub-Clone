@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { getGithubCloneDB } from '../DBs/dbs.js';
+import { getGithubCloneDB } from '../dbs.ts';
 import type { IFileChange, ISnapshot, SnapshotModel } from './types.ts';
 
 const fileChangeSchema = new mongoose.Schema<IFileChange>(

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { getGithubCloneDB } from '../DBs/dbs.js';
+import { getGithubCloneDB } from '../dbs.ts';
 import memberSchema from './Member.ts';
 import type { IRepository, RepositoryModel } from './types.ts';
 

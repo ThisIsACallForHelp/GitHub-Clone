@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcrypt';
-import { getGithubCloneDB } from '../DBs/dbs.js';
+import { getGithubCloneDB } from '../dbs.ts';
 import type { IUser, UserDocument, UserModel } from './types.ts';
 
 const userSchema = new mongoose.Schema<IUser>(
@@ -60,13 +59,15 @@ const userSchema = new mongoose.Schema<IUser>(
         timestamps: true
     }
 );
-
+/*
 userSchema.pre('save', async function (this: UserDocument): Promise<void> {
     if (this.isModified('password')) {
         const saltRounds = 12;
         this.password = await bcrypt.hash(this.password, saltRounds);
     }
 });
+*/
+
 
 const db = getGithubCloneDB() as mongoose.Connection;
 const User: UserModel = db.model<IUser>('User', userSchema, 'users');
