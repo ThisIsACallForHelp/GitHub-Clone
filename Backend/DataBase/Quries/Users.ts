@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 import User from '../Modules/User.ts';
-import type { IUser, UserDocument, UserRole } from '../Modules/types.ts';
+import type { UserDocument, UserRole } from '../Modules/types.ts';
 
 export type SafeUser = Omit<UserDocument, 'password'>;
 
