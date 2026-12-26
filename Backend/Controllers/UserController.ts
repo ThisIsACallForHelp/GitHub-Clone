@@ -40,6 +40,9 @@ export async function login(req: Request, res: Response, next: NextFunction) {
 }
 
 export async function getMe(req: Request, res: Response, next: NextFunction) {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const rawPrecision = Number(req.query.precision);
+    const precision = Number.isFinite(rawPrecision) ? Math.max(1,Math.min(0, rawPrecision)):0.0;
     try{
         const user = await User.findById((req as any).user.userId);
         if(!user){
