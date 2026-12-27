@@ -15,6 +15,15 @@ export interface IBlob {
     updatedAt?: Date;
 }
 
+export interface IBranch {
+    name: string;
+    father: Types.ObjectId | null;
+    children: Types.ObjectId[];
+    files: Map<string, string>;
+    createdAt?: Date;
+    updatedAt?: Date;
+}
+
 export interface IMember {
     user: Types.ObjectId;
     role: MemberRole;
@@ -24,7 +33,7 @@ export interface IRepository {
     name: string;
     description?: string;
     visibility: RepositoryVisibility;
-    defaultBranch: string;
+    defaultBranch: Types.ObjectId | null;
     owner: Types.ObjectId;
     team: IMember[];
     createdAt?: Date;
@@ -63,6 +72,7 @@ export interface IUser {
 }
 
 export type BlobDocument = HydratedDocument<IBlob>;
+export type BranchDocument = HydratedDocument<IBranch>;
 export type MemberDocument = HydratedDocument<IMember>;
 export type RepositoryDocument = HydratedDocument<IRepository>;
 export type FileChangeDocument = HydratedDocument<IFileChange>;
@@ -70,12 +80,14 @@ export type SnapshotDocument = HydratedDocument<ISnapshot>;
 export type UserDocument = HydratedDocument<IUser>;
 
 export type BlobModel = Model<IBlob>;
+export type BranchModel = Model<IBranch>;
 export type RepositoryModel = Model<IRepository>;
 export type SnapshotModel = Model<ISnapshot>;
 export type UserModel = Model<IUser>;
 
 export interface DbSchemas {
     blobs: IBlob;
+    branches: IBranch;
     repositories: IRepository;
     snapshots: ISnapshot;
     users: IUser;

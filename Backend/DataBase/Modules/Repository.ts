@@ -21,9 +21,9 @@ const repositorySchema = new mongoose.Schema<IRepository>(
             default: 'private'
         },
         defaultBranch: {
-            type: String,
-            default: 'main',
-            trim: true
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Branch',
+            default: null
         },
         owner: {
             type: mongoose.Schema.Types.ObjectId,
