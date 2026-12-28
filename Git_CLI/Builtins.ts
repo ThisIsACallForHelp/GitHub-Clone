@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 
- const handlers: Record<string, (args: string[], stdin: string) => string> = {
+const handlers: Record<string, (args: string[], stdin: string) => string> = {
     echo:  (args) => args.join(" ") + "\n",
     pwd:   () => process.cwd() + "\n",
     cd:    (args) => { process.chdir(args[0] || os.homedir()); return ""; },

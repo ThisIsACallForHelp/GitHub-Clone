@@ -1,5 +1,6 @@
 import {NextFunction, Request, Response} from 'express';
 import { SecurityHandler } from '../Security/SecurityHandler.ts';
+import { error } from 'node:console';
 
 export const push = async (req : Request,res : Response, next : NextFunction) => {
     const errorMsgs : string[] = [];
@@ -15,7 +16,7 @@ export const push = async (req : Request,res : Response, next : NextFunction) =>
     try{
         if(errorMsgs.length > 0) { throw new Error("caught invalid/suspicious data");}
         //get the changes 
-
+        //
     }
     catch(error){
         console.log("error -> " + error);
@@ -96,8 +97,14 @@ export const deleteBranch = async (req: Request, res: Response, next: NextFuncti
 
 export const listCommits = async (req: Request, res: Response, next: NextFunction) => {
     const errorMsgs : string[] = [];
+    const {repoId, branchId = "main"} = req.params as {
+        repoId: string,
+        branchId: string
+    };
+    if(!SecurityHandler.validateBranch(branchId)) { errorMsgs.push("invalid branch Id given");}
+    if(!SecurityHandler.validateId(repoId)) { errorMsgs.push("invalid repo Id given");}
     try{
-
+        if(errorMsgs.length > 0) { throw new Error("invalid data sent from the client");}
     }
     catch(e){
         console.log("error -> " + e);
